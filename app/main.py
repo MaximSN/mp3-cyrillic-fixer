@@ -75,6 +75,14 @@ def scan():
                     continue
 
                 path = Path(current_root) / name
+                if path.is_symlink():
+                    continue
+
+                try:
+                    path.resolve().relative_to(MEDIA_ROOT)
+                except ValueError:
+                    continue
+
                 scanned += 1
                 try:
                     changes = inspect_mp3(path)
@@ -116,6 +124,8 @@ def repair():
     for relative in paths:
         try:
             path = safe_path(relative)
+            if path.is_symlink():
+                raise ValueError("Символические ссылки не обрабатываются")
             if not path.is_file() or path.suffix.lower() != ".mp3":
                 raise ValueError("Файл не найден или это не MP3")
 
