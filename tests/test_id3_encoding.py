@@ -38,10 +38,11 @@ class ID3EncodingTests(unittest.TestCase):
 
             repaired = ID3(str(path))
             self.assertEqual(repaired["TIT2"].text, ["Группа крови"])
-            self.assertEqual(repaired["COMM"].desc, "Главное")
-            self.assertEqual(repaired["COMM"].text, ["Группа крови"])
+            comment = repaired.getall("COMM")[0]
+            self.assertEqual(comment.desc, "Главное")
+            self.assertEqual(comment.text, ["Группа крови"])
             self.assertEqual(repaired["TIT2"].encoding, expected_encoding)
-            self.assertEqual(repaired["COMM"].encoding, expected_encoding)
+            self.assertEqual(comment.encoding, expected_encoding)
 
     def test_v23_uses_utf16_for_repaired_text(self):
         self._check_encoding(3, Encoding.UTF16)
