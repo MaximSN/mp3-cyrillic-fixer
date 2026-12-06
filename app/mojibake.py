@@ -2,7 +2,7 @@ import re
 from typing import Optional
 
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
-CONTROL = re.compile(r"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]")
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def _looks_like_restored_russian(original: str, candidate: str) -> bool:
@@ -30,7 +30,6 @@ def repair_russian_mojibake(value: str) -> Optional[str]:
 
     candidates = []
 
-    # UTF-8 bytes mistakenly interpreted as Windows-1252 or Latin-1.
     for source_encoding in ("cp1252", "latin1"):
         try:
             raw = value.encode(source_encoding)
@@ -43,7 +42,6 @@ def repair_russian_mojibake(value: str) -> Optional[str]:
             except UnicodeDecodeError:
                 pass
 
-    # CP1251 bytes mistakenly interpreted as UTF-8.
     try:
         candidates.append(value.encode("cp1251").decode("utf-8"))
     except (UnicodeEncodeError, UnicodeDecodeError):
