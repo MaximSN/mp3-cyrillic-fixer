@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MP3 Cyrillic Fixer</title>
+<style>
+:root { color-scheme: light dark; --accent:#3978d6; --border:rgba(127,127,127,.35); }
+body { font:15px/1.45 system-ui,sans-serif; margin:0; background:Canvas; color:CanvasText; }
+main { max-width:1100px; margin:0 auto; padding:24px; }
+h1 { margin:0 0 6px; font-size:26px; }
+.muted { color:GrayText; }
+.panel { border:1px solid var(--border); border-radius:12px; padding:16px; margin:18px 0; }
+button { border:0; border-radius:8px; padding:10px 15px; background:var(--accent); color:white; cursor:pointer; font:inherit; }
+button.secondary { background:transparent; color:CanvasText; border:1px solid var(--border); }
+button:disabled { opacity:.45; cursor:not-allowed; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.path { overflow-wrap:anywhere; padding:8px 10px; border:1px solid var(--border); border-radius:8px; flex:1; min-width:200px; }
+.browser-list { max-height:260px; overflow:auto; margin:12px 0; }
+.folder { display:block; width:100%; text-align:left; margin:4px 0; background:transparent; color:CanvasText; border:1px solid var(--border); }
+.stats { display:flex; gap:20px; flex-wrap:wrap; margin-top:12px; }
+.stat strong { font-size:22px; display:block; }
+table { width:100%; border-collapse:collapse; margin-top:12px; }
+th,td { text-align:left; padding:9px; border-bottom:1px solid var(--border); vertical-align:top; }
+th { position:sticky; top:0; background:Canvas; }
+.table-wrap { overflow:auto; max-height:560px; }
+.before,.after { overflow-wrap:anywhere; }
+.before { color:#d66b6b; }
+.after { color:#279b69; }
+.status { margin-top:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.hidden { display:none; }
+@media(max-width:650px) { main { padding:14px; } table { font-size:13px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>MP3 Cyrillic Fixer</h1>
+<div class="muted">Поиск и восстановление русской кодировки в текстовых ID3-тегах MP3</div>
+
+<section class="panel">
+<h2>1. Выбор папки</h2>
+<div class="row">
+  <div class="path" id="selectedPath">/</div>
+  <button class="secondary" id="openBrowser">Выбрать папку</button>
+</div>
+<div id="browser" class="hidden">
+  <div class="row" style="margin-top:12px">
+    <button class="secondary" id="upFolder">↑ Вверх</button>
+    <span class="muted" id="browserPath"></span>
+  </div>
+  <div class="browser-list" id="folderList"></div>
+  <button id="chooseFolder">Выбрать эту папку</button>
+</div>
+<div class="row" style="margin-top:14px">
+  <button id="scanButton">Сканировать</button>
+  <span class="muted">Проверяется выбранная папка и все вложенные каталоги.</span>
+</div>
+</section>
+
+<section class="panel hidden" id="resultsPanel">
+<h2>2. Результаты сканирования</h2>
+<div class="stats">
+  <div class="stat"><strong id="scannedCount">0</strong><span class="muted">MP3 проверено</span></div>
+  <div class="stat"><strong id="foundCount">0</strong><span class="muted">файлов с найденными ошибками</span></div>
+  <div class="stat"><strong id="changeCount">0</strong><span class="muted">полей к исправлению</span></div>
+</div>
+<p class="muted">Снимите отметку, чтобы исключить файл из массового исправления.</p>
+<div class="row">
+  <button id="repairButton" disabled>Исправить выбранные</button>
+  <button class="secondary" id="selectAll">Выбрать все</button>
+  <button class="secondary" id="selectNone">Снять все</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead><tr><th><input type="checkbox" id="masterCheck" checked></th><th>Файл и поле</th><th>Было</th><th>Станет</th></tr></thead>
+<tbody id="resultsBody"></tbody>
+</table>
+</div>
+<div class="status" id="scanErrors"></div>
+</section>
+
+<section class="panel hidden" id="donePanel">
+<h2>3. Результат исправления</h2>
+<div id="doneText" class="status"></div>
+<button class="secondary" id="rescanButton" style="margin-top:12px">Сканировать ещё раз</button>
+</section>
+</main>
+
+<script>
+let selectedPath = "";
+let browserPath = "";
+const $ = id => document.getElementById(id);
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    headers: {"Content-Type":"application/json"},
+    ...options
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Ошибка запроса");
+  return data;
+}
+
+async function loadFolders(path) {
+  browserPath = path;
+  const data = await api("/api/browse?path=" + encodeURIComponent(path));
+  $("browserPath").textContent = data.current ? "/" + data.current : "/";
+  $("upFolder").disabled = data.parent === null;
+  $("upFolder").onclick = () => loadFolders(data.parent);
+  $("folderList").replaceChildren();
+
+  if (!data.folders.length) $("folderList").textContent = "Вложенных папок нет";
+
+  data.folders.forEach(folder => {
+    const button = document.createElement("button");
+    button.className = "folder";
+    button.textContent = "📁 " + folder.name;
+    button.onclick = () => loadFolders(folder.path);
+    $("folderList").appendChild(button);
+  });
+}
+
+$("openBrowser").onclick = async () => {
+  $("browser").classList.remove("hidden");
+  try { await loadFolders(selectedPath); }
+  catch (error) { alert(error.message); }
+};
+
+$("chooseFolder").onclick = () => {
+  selectedPath = browserPath;
+  $("selectedPath").textContent = "/" + selectedPath;
+  $("browser").classList.add("hidden");
+};
+
+function updateSelection() {
+  const checks = [...document.querySelectorAll(".file-check")];
+  const checked = checks.filter(item => item.checked);
+  $("repairButton").disabled = checked.length === 0;
+  $("masterCheck").checked = checks.length > 0 && checked.length === checks.length;
+  $("masterCheck").indeterminate = checked.length > 0 && checked.length < checks.length;
+}
+
+function renderResults(data) {
+  $("scannedCount").textContent = data.scanned;
+  $("foundCount").textContent = data.found;
+  $("changeCount").textContent = data.files.reduce((sum, file) => sum + file.change_count, 0);
+
+  const body = $("resultsBody");
+  body.replaceChildren();
+
+  data.files.forEach(file => {
+    file.changes.forEach((change, index) => {
+      const row = document.createElement("tr");
+
+      if (index === 0) {
+        const checkCell = document.createElement("td");
+        checkCell.rowSpan = file.changes.length;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = true;
+        checkbox.className = "file-check";
+        checkbox.dataset.path = file.path;
+        checkbox.onchange = updateSelection;
+        checkCell.appendChild(checkbox);
+        row.appendChild(checkCell);
+      }
+
+      const field = document.createElement("td");
+      field.textContent = file.path + " · " + change.frame + " / " + change.field;
+      const before = document.createElement("td");
+      before.className = "before";
+      before.textContent = change.before;
+      const after = document.createElement("td");
+      after.className = "after";
+      after.textContent = change.after;
+
+      row.append(field, before, after);
+      body.appendChild(row);
+    });
+  });
+
+  $("scanErrors").textContent = data.errors.length
+    ? "Не удалось прочитать некоторые файлы:\n" +
+      data.errors.map(item => item.file + ": " + item.error).join("\n")
+    : "";
+
+  $("resultsPanel").classList.remove("hidden");
+  $("donePanel").classList.add("hidden");
+  updateSelection();
+}
+
+$("scanButton").onclick = async () => {
+  $("scanButton").disabled = true;
+  $("scanButton").textContent = "Сканирование…";
+  try {
+    const data = await api("/api/scan", {
+      method:"POST",
+      body:JSON.stringify({path:selectedPath})
+    });
+    renderResults(data);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    $("scanButton").disabled = false;
+    $("scanButton").textContent = "Сканировать";
+  }
+};
+
+$("selectAll").onclick = () => {
+  document.querySelectorAll(".file-check").forEach(item => item.checked = true);
+  updateSelection();
+};
+
+$("selectNone").onclick = () => {
+  document.querySelectorAll(".file-check").forEach(item => item.checked = false);
+  updateSelection();
+};
+
+$("masterCheck").onchange = () => {
+  document.querySelectorAll(".file-check").forEach(item => item.checked = $("masterCheck").checked);
+  updateSelection();
+};
+
+$("repairButton").onclick = async () => {
+  const paths = [...new Set(
+    [...document.querySelectorAll(".file-check:checked")].map(item => item.dataset.path)
+  )];
+
+  if (!paths.length) return;
+  if (!confirm("Исправить ID3-теги в " + paths.length +
+      " выбранных файлах? Резервные копии не создаются.")) return;
+
+  $("repairButton").disabled = true;
+  $("repairButton").textContent = "Исправление…";
+
+  try {
+    const data = await api("/api/repair", {
+      method:"POST",
+      body:JSON.stringify({paths})
+    });
+
+    $("doneText").textContent =
+      "Исправлено файлов: " + data.repaired_count +
+      ". Ошибок: " + data.errors.length +
+      (data.errors.length
+        ? "\n" + data.errors.map(item => item.file + ": " + item.error).join("\n")
+        : "");
+
+    $("donePanel").classList.remove("hidden");
+    $("resultsPanel").classList.add("hidden");
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    $("repairButton").textContent = "Исправить выбранные";
+  }
+};
+
+$("rescanButton").onclick = () => $("scanButton").click();
+</script>
+</body>
+</html>
