@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from mutagen.id3 import Encoding
 from mutagen.mp3 import MP3
 
 from .mojibake import repair_russian_mojibake
@@ -33,13 +34,10 @@ def _repair_value(value):
     return value, []
 
 
-def _inspect_or_repair_frame(frame, apply: bool):
+def _inspect_or_repair_frame(frame, apply: bool, target_encoding):
     changes = []
 
-    # ID3 text frames use text; COMM, USLT and TXXX also carry desc.
-    # URL-like frames expose url. These are text values too, but are only
-    # changed if the Russian recovery heuristic finds a clear result.
-    for attribute in ("text", "desc", "url", "email", "owner"):
+    for attribute in ("text", "desc"):
         if not hasattr(frame, attribute):
             continue
 
@@ -53,8 +51,22 @@ def _inspect_or_repair_frame(frame, apply: bool):
             } for item in value_changes)
             if apply:
                 setattr(frame, attribute, updated)
+                if hasattr(frame, "encoding"):
+                    frame.encoding = target_encoding
 
     return changes
+
+
+def _id3_save_settings(tags):
+    version = 4
+    try:
+        if tags.version and tags.version[1] == 3:
+            version = 3
+    except (AttributeError, TypeError, IndexError):
+        pass
+
+    encoding = Encoding.UTF16 if version == 3 else Encoding.UTF8
+    return version, encoding
 
 
 def inspect_mp3(path: Path):
@@ -62,9 +74,10 @@ def inspect_mp3(path: Path):
     if audio.tags is None:
         return []
 
+    _, target_encoding = _id3_save_settings(audio.tags)
     found = []
     for frame_id, frame in audio.tags.items():
-        for change in _inspect_or_repair_frame(frame, apply=False):
+        for change in _inspect_or_repair_frame(frame, apply=False, target_encoding=target_encoding):
             found.append({
                 "frame": frame_id,
                 "field": change["field"],
@@ -79,9 +92,10 @@ def repair_mp3(path: Path):
     if audio.tags is None:
         return []
 
+    version, target_encoding = _id3_save_settings(audio.tags)
     changes = []
     for frame_id, frame in audio.tags.items():
-        for change in _inspect_or_repair_frame(frame, apply=True):
+        for change in _inspect_or_repair_frame(frame, apply=True, target_encoding=target_encoding):
             changes.append({
                 "frame": frame_id,
                 "field": change["field"],
@@ -90,12 +104,6 @@ def repair_mp3(path: Path):
             })
 
     if changes:
-        version = 4
-        try:
-            if audio.tags.version and audio.tags.version[1] == 3:
-                version = 3
-        except (AttributeError, TypeError, IndexError):
-            pass
         audio.tags.save(str(path), v2_version=version)
 
     return changes
