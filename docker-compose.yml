@@ -1,0 +1,15 @@
+services:
+  mp3-cyrillic-fixer:
+    build: .
+    container_name: mp3-cyrillic-fixer
+    ports:
+      - "8088:8088"
+    volumes:
+      - /volume2/aurral/import:/media:rw
+    environment:
+      MEDIA_ROOT: /media
+      FLASK_SECRET_KEY: change-this-local-secret
+      PYTHONUNBUFFERED: "1"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
